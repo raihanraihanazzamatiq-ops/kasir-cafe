@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kasir Cafe</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#0f6b4f">
+<meta name="claude:search" content="Aplikasi kasir cafe: pilih minuman, hitung total dan kembalian, catat penjualan, lalu tutup buku untuk melihat keuntungan.">
+<style>
+:root{--bg:#f3f6f4;--card:#fff;--ink:#14261f;--mut:#5d6f67;--line:#d5ded9;--acc:#0f6b4f;--on:#fff;--bad:#b3261e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101b17;--card:#182721;--ink:#e8f1ec;--mut:#9bafa5;--line:#2c4038;--acc:#5fd0a6;--on:#08251a;--bad:#ff9a91;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101b17;--card:#182721;--ink:#e8f1ec;--mut:#9bafa5;--line:#2c4038;--acc:#5fd0a6;--on:#08251a;--bad:#ff9a91;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:640px;margin:auto;padding:12px}
+h1{font-size:22px;margin:4px 0}h2{font-size:17px;margin:18px 0 8px}
+small,.m{color:var(--mut)}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:10px}
+button{cursor:pointer}.p{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:700}
+input{width:100%}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}.row>*{flex:1}.row>.f{flex:0 0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.grid button{text-align:left}.grid b{display:block;color:var(--acc)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.big{font-size:24px;font-weight:800}
+.s{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+#msg{color:var(--bad);font-weight:600}
+</style></head><body><main>
+<h1>Kasir Cafe</h1><small id="clock"></small>
+<div class="row"><button id="t1" class="p">Kasir</button><button id="t2">Pembukuan</button></div>
+
+<section id="kasir">
+<div class="row"><input id="no" type="number" inputmode="numeric" placeholder="Nomor menu (1–44)"><button id="addNo" class="f">Tambah</button></div>
+<input id="cari" placeholder="Cari nama minuman">
+<div class="grid" id="menu" style="max-height:42vh;overflow:auto;margin-top:8px"></div>
+<h2>Pesanan</h2>
+<div class="box">
+<div id="cart"></div>
+<div class="row"><span>Total (<span id="qty">0</span> minuman)</span><span class="big f" id="total"></span></div>
+<input id="bayar" type="number" inputmode="numeric" placeholder="Uang tunai diterima">
+<div class="row"><button data-u="pas">Uang pas</button><button data-u="50000">50.000</button><button data-u="100000">100.000</button></div>
+<div class="row"><span>Kembalian</span><span class="big f" id="kembali">-</span></div>
+<div id="msg" role="status"></div>
+<div class="row"><button id="clear" class="f">Kosongkan</button><button id="pay" class="p">Simpan pembayaran</button></div>
+</div>
+<div id="struk"></div>
+</section>
+
+<section id="buku" hidden></section>
+</main>
+<script>
+const N="Espresso:15,Americano:20,Cafe Latte:23,Cappuccino:23,Kopi Susu Gula Aren:20,Vanilla Latte:25,Caramel Latte:25,Hazelnut Latte:25,Mocha:25,Caramel Macchiato:28,Chocolate:20,Dark Chocolate:23,Matcha Latte:25,Taro Latte:20,Red Velvet:20,Strawberry Milk:20,Vanilla Milk:18,Cookies and Cream:25,Thai Tea:18,Green Tea Latte:23,Original Tea:12,Lemon Tea:15,Lychee Tea:18,Peach Tea:18,Strawberry Tea:18,Milk Tea:18,Jasmine Tea:12,Blue Ocean:20,Strawberry Mojito:22,Lemon Mojito:20,Lychee Mojito:22,Mango Yakult:20,Strawberry Yakult:20,Orange Squash:18,Mango Squash:18,Rainbow Squash:22,Chocolate Milkshake:25,Strawberry Milkshake:25,Vanilla Milkshake:25,Oreo Milkshake:28,Mango Smoothies:23,Strawberry Smoothies:23,Avocado Smoothies:25,Banana Smoothies:20";
+const M=N.split(",").map((x,i)=>{const[n,h]=x.split(":");return{no:i+1,n,h:h*1000}});
+const LABA=2000,K="kasir-cafe-v1",$=id=>document.getElementById(id);
+const rp=v=>"Rp"+v.toLocaleString("id-ID");
+let db={trx:[],arsip:[],seq:0},cart={},ok=true,yakin=false;
+try{const s=localStorage.getItem(K);if(s)db=JSON.parse(s)}catch(e){ok=false}
+function save(){try{localStorage.setItem(K,JSON.stringify(db))}catch(e){ok=false}}
+const items=()=>Object.entries(cart).map(([no,q])=>({...M[no-1],q}));
+const total=()=>items().reduce((a,i)=>a+i.h*i.q,0);
+function menu(){const c=$("cari").value.toLowerCase();$("menu").innerHTML=M.filter(m=>m.n.toLowerCase().includes(c)).map(m=>`<button data-add="${m.no}">${m.no}. ${m.n}<b>${rp(m.h)}</b></button>`).join("")}
+function draw(){
+$("cart").innerHTML=items().map(i=>`<div class="row"><span>${i.n}<br><small>${i.q} × ${rp(i.h)} = ${rp(i.q*i.h)}</small></span><button class="f" data-min="${i.no}" aria-label="Kurangi">−</button><b class="f">${i.q}</b><button class="f" data-add="${i.no}" aria-label="Tambah">+</button></div>`).join("")||'<p class="m">Tekan minuman di atas untuk menambah pesanan.</p>';
+$("qty").textContent=items().reduce((a,i)=>a+i.q,0);$("total").textContent=rp(total());kem()}
+function kem(){const b=+$("bayar").value,t=total();$("kembali").textContent=!t||!b?"-":b<t?"Kurang "+rp(t-b):rp(b-t)}
+function rekap(list){const r={};let q=0,o=0;list.forEach(t=>t.items.forEach(i=>{r[i.n]=r[i.n]||{q:0,o:0};r[i.n].q+=i.q;r[i.n].o+=i.q*i.h;q+=i.q;o+=i.q*i.h}));return{r,q,o,m:o-q*LABA,l:q*LABA}}
+const ringkas=x=>`<div class="box"><div>Terjual: <b>${x.q} minuman</b></div><div>Omzet (uang penjualan): <b>${rp(x.o)}</b></div><div>Modal bahan baku: <b>${rp(x.m)}</b></div><div class="big">Keuntungan ${rp(x.l)}</div></div>`;
+function buku(){const x=rekap(db.trx);
+$("buku").innerHTML=(ok?"":'<p id="msg">Penyimpanan tidak tersedia. Data hilang jika halaman ditutup.</p>')+ringkas(x)+
+`<h2>Terjual per jenis</h2><div class="s"><table><tr><th>Minuman</th><th>Jumlah</th><th>Omzet</th><th>Untung</th></tr>${Object.entries(x.r).map(([n,v])=>`<tr><td>${n}</td><td>${v.q}</td><td>${rp(v.o)}</td><td>${rp(v.q*LABA)}</td></tr>`).join("")}</table></div>
+<h2>Riwayat transaksi</h2><div class="s"><table><tr><th>Waktu</th><th>Pesanan</th><th>Total</th><th>Tunai</th><th>Kembali</th></tr>${db.trx.slice().reverse().map(t=>`<tr><td>#${t.id} ${t.w}</td><td>${t.items.map(i=>i.q+"× "+i.n).join(", ")}</td><td>${rp(t.total)}</td><td>${rp(t.bayar)}</td><td>${rp(t.bayar-t.total)}</td></tr>`).join("")}</table></div>
+<div class="row"><button id="tutup" class="p" ${db.trx.length?"":"disabled"}>${yakin?"Tekan lagi untuk menutup buku":"Tutup buku"}</button></div>
+<h2>Arsip tutup buku</h2>${db.arsip.slice().reverse().map(a=>{const y=rekap(a.trx);return`<details class="box"><summary>${a.w}: untung ${rp(y.l)}</summary>${ringkas(y)}${Object.entries(y.r).map(([n,v])=>`<div>${n}: ${v.q}</div>`).join("")}</details>`}).join("")||'<p class="m">Belum ada.</p>'}`}
+function tab(b){$("kasir").hidden=b;$("buku").hidden=!b;$("t1").className=b?"":"p";$("t2").className=b?"p":"";yakin=false;if(b)buku()}
+function add(no){if(!M[no-1]){$("msg").textContent="Nomor menu harus 1 sampai 44.";return}cart[no]=(cart[no]||0)+1;$("msg").textContent="";draw()}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+if(d.add)add(+d.add);
+else if(d.min){if(!--cart[d.min])delete cart[d.min];draw()}
+else if(d.u){$("bayar").value=d.u=="pas"?total():d.u;kem()}
+else if(b.id=="addNo"){add(+$("no").value);$("no").value=""}
+else if(b.id=="clear"){cart={};$("bayar").value="";$("msg").textContent="";draw()}
+else if(b.id=="t1")tab(false);else if(b.id=="t2")tab(true);
+else if(b.id=="pay"){const t=total(),u=+$("bayar").value;
+if(!t){$("msg").textContent="Pilih minuman dulu.";return}
+if(u<t){$("msg").textContent="Uang tunai kurang.";return}
+const x={id:++db.seq,w:new Date().toLocaleString("id-ID",{dateStyle:"short",timeStyle:"short"}),items:items().map(({n,h,q})=>({n,h,q})),total:t,bayar:u};
+db.trx.push(x);save();
+$("struk").innerHTML=`<div class="box"><b>Struk #${x.id}</b> <small>${x.w}</small>${x.items.map(i=>`<div>${i.q} × ${i.n}: ${rp(i.q*i.h)}</div>`).join("")}<div>Total: <b>${rp(t)}</b></div><div>Tunai: ${rp(u)}</div><div class="big">Kembalian ${rp(u-t)}</div>${ok?"":"<small>Data tidak bisa disimpan permanen.</small>"}</div>`;
+cart={};$("bayar").value="";$("msg").textContent="";draw()}
+else if(b.id=="tutup"){if(!yakin){yakin=true}else{db.arsip.push({w:new Date().toLocaleString("id-ID"),trx:db.trx});db.trx=[];save();yakin=false}buku()}
+});
+$("bayar").oninput=kem;$("cari").oninput=menu;
+$("no").onkeydown=e=>{if(e.key=="Enter")$("addNo").click()};
+const jam=()=>$("clock").textContent=new Date().toLocaleString("id-ID",{dateStyle:"full",timeStyle:"short"});
+jam();setInterval(jam,10000);menu();draw();
+</script><script>if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js")</script></body></html>
